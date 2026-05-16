@@ -78,6 +78,18 @@ static class JsonSchemaLoader {
 			return JsonSchema.Empty;
 		}
 
+		if (type.IsEnum) {
+			if (!RuntimeFeature.IsDynamicCodeSupported) {
+				return EnumConverter.EnumToString
+					? JsonSchema.CreateStringSchema ()
+					: JsonSchema.CreateNumberSchema ( description: $"Enum value for {type.Name}" );
+			}
+
+#pragma warning disable IL2067 // Target parameter does not have matching annotations
+			return CreateEnumSchemaWithReflection ( type, options );
+#pragma warning restore IL2067
+		}
+
 		// Check if there's a custom converter for this type
 		var converterSchema = TryGetSchemaFromConverter ( type, options );
 		if (converterSchema != null) {
@@ -95,21 +107,6 @@ static class JsonSchemaLoader {
 			var elementType = type.GetElementType ()!;
 			var itemSchema = CreateSchemaForType ( elementType, options, processingTypes );
 			return JsonSchema.CreateArraySchema ( itemSchema );
-		}
-
-		// Handle enums - requires reflection for proper schema generation with field names
-		// This must be handled before the AOT path since JsonTypeInfo for enums has Kind=None
-		if (type.IsEnum) {
-			if (!RuntimeFeature.IsDynamicCodeSupported) {
-				// In AOT mode without reflection, return a basic schema
-				return EnumConverter.EnumToString
-					? JsonSchema.CreateStringSchema ()
-					: JsonSchema.CreateNumberSchema ( description: $"Enum value for {type.Name}" );
-			}
-
-#pragma warning disable IL2067 // Target parameter does not have matching annotations
-			return CreateEnumSchemaWithReflection ( type, options );
-#pragma warning restore IL2067
 		}
 
 		// Try AOT-safe path first: use JsonTypeInfo if available
