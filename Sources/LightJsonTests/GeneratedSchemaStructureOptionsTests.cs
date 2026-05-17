@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -148,8 +147,8 @@ public class GeneratedJsonOptionsTests {
                 break;
             case 5:
                 var utf8 = JsonOptions.Default.SerializeUtf8Bytes ( new { Value = caseId } );
-                Assert.IsTrue ( JsonOptions.Default.IsValidJson ( utf8, Encoding.UTF8 ) );
-                Assert.AreEqual ( caseId, JsonOptions.Default.Deserialize ( utf8, Encoding.UTF8 ) [ "Value" ].GetInteger () );
+                Assert.IsTrue ( JsonOptions.Default.IsValidJson ( utf8 ) );
+                Assert.AreEqual ( caseId, JsonOptions.Default.Deserialize ( utf8 ) [ "Value" ].GetInteger () );
                 break;
             case 6:
                 var encoder = new JsonOptions { StringEncoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
