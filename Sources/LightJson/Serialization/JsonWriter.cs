@@ -70,11 +70,6 @@ namespace LightJson.Serialization {
 		public JsonInfinityHandleOption InfinityHandleOption { get; set; } = JsonInfinityHandleOption.WriteNull;
 
 		/// <summary>
-		/// Gets or sets the function which transforms the input JSON value into a resulting value.
-		/// </summary>
-		public Func<JsonValue, JsonValue>? RenderFunction { get; set; }
-
-		/// <summary>
 		/// Initializes an new instance of <see cref="JsonWriter"/>.
 		/// </summary>
 		public JsonWriter () {
