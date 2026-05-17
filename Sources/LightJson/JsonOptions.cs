@@ -21,6 +21,7 @@ namespace LightJson;
 /// Provides options and configurations for using the LightJson library.
 /// </summary>
 public sealed class JsonOptions {
+	private const string JsonEncodingObsoleteMessage = "JSON text is always UTF-8. Use the overload without an Encoding parameter.";
 	private readonly static JsonOptions _default;
 
 	internal static JsonConverter [] RequiredConverters;
@@ -310,30 +311,51 @@ public sealed class JsonOptions {
 	}
 
 	/// <summary>
-	/// Deserializes a JSON value from the specified <paramref name="jsonText"/> read-only span of bytes.
+	/// Deserializes a JSON value from the specified <paramref name="jsonText"/> read-only span of UTF-8 bytes.
 	/// </summary>
 	/// <param name="jsonText">The read-only span of bytes containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when converting the bytes to a string. Defaults to <see cref="Encoding.UTF8"/> if null.</param>
 	/// <returns>The deserialized <see cref="JsonValue"/>.</returns>
-	public JsonValue Deserialize ( in ReadOnlySpan<byte> jsonText, Encoding? encoding = null ) {
-		return this.Deserialize ( new StringReader ( (encoding ?? Encoding.UTF8).GetString ( jsonText ) ) );
+	public JsonValue Deserialize ( in ReadOnlySpan<byte> jsonText ) {
+		return this.Deserialize ( new StringReader ( Encoding.UTF8.GetString ( jsonText ) ) );
 	}
 
 	/// <summary>
-	/// Deserializes a JSON value from the specified <paramref name="inputStream"/> stream.
+	/// Deserializes a JSON value from the specified <paramref name="jsonText"/> read-only span of UTF-8 bytes.
+	/// </summary>
+	/// <param name="jsonText">The read-only span of bytes containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <returns>The deserialized <see cref="JsonValue"/>.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
+	public JsonValue Deserialize ( in ReadOnlySpan<byte> jsonText, Encoding? encoding ) {
+		return this.Deserialize ( jsonText );
+	}
+
+	/// <summary>
+	/// Deserializes a JSON value from the specified <paramref name="inputStream"/> stream as UTF-8.
 	/// </summary>
 	/// <param name="inputStream">The stream containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when reading the stream.</param>
 	/// <param name="leaveOpen">Whether to leave the stream open after deserialization. Defaults to false.</param>
 	/// <returns>The deserialized <see cref="JsonValue"/>.</returns>
-	/// <exception cref="ArgumentNullException">Thrown if <paramref name="inputStream"/> or <paramref name="encoding"/> is null.</exception>
-	public JsonValue Deserialize ( Stream inputStream, Encoding? encoding, bool leaveOpen = false ) {
+	/// <exception cref="ArgumentNullException">Thrown if <paramref name="inputStream"/> is null.</exception>
+	public JsonValue Deserialize ( Stream inputStream, bool leaveOpen = false ) {
 		ArgumentNullException.ThrowIfNull ( inputStream );
-		ArgumentNullException.ThrowIfNull ( encoding );
 
-		using var sr = new StreamReader ( inputStream, encoding ?? Encoding.UTF8, leaveOpen );
+		using var sr = new StreamReader ( inputStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: leaveOpen );
 		using var jr = new JsonReader ( sr, this, leaveOpen );
 		return jr.Parse ();
+	}
+
+	/// <summary>
+	/// Deserializes a JSON value from the specified <paramref name="inputStream"/> stream as UTF-8.
+	/// </summary>
+	/// <param name="inputStream">The stream containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="leaveOpen">Whether to leave the stream open after deserialization. Defaults to false.</param>
+	/// <returns>The deserialized <see cref="JsonValue"/>.</returns>
+	/// <exception cref="ArgumentNullException">Thrown if <paramref name="inputStream"/> is null.</exception>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
+	public JsonValue Deserialize ( Stream inputStream, Encoding? encoding, bool leaveOpen = false ) {
+		return this.Deserialize ( inputStream, leaveOpen );
 	}
 
 	/// <summary>
@@ -353,13 +375,22 @@ public sealed class JsonOptions {
 	public T Deserialize<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( in ReadOnlySpan<char> utf8JsonString ) where T : notnull => this.Deserialize ( utf8JsonString ).Get<T> ();
 
 	/// <summary>
-	/// Deserializes a JSON string from a read-only span of bytes into an instance of type <typeparamref name="T"/>.
+	/// Deserializes a JSON string from a read-only span of UTF-8 bytes into an instance of type <typeparamref name="T"/>.
 	/// </summary>
 	/// <typeparam name="T">The type to deserialize into.</typeparam>
 	/// <param name="utf8JsonString">The read-only span of bytes containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when converting the bytes to a string. Defaults to <see cref="Encoding.UTF8"/> if null.</param>
 	/// <returns>An instance of <typeparamref name="T"/> representing the deserialized JSON data.</returns>
-	public T Deserialize<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( in ReadOnlySpan<byte> utf8JsonString, Encoding? encoding = null ) where T : notnull => this.Deserialize ( utf8JsonString, encoding ).Get<T> ();
+	public T Deserialize<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( in ReadOnlySpan<byte> utf8JsonString ) where T : notnull => this.Deserialize ( utf8JsonString ).Get<T> ();
+
+	/// <summary>
+	/// Deserializes a JSON string from a read-only span of UTF-8 bytes into an instance of type <typeparamref name="T"/>.
+	/// </summary>
+	/// <typeparam name="T">The type to deserialize into.</typeparam>
+	/// <param name="utf8JsonString">The read-only span of bytes containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <returns>An instance of <typeparamref name="T"/> representing the deserialized JSON data.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
+	public T Deserialize<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( in ReadOnlySpan<byte> utf8JsonString, Encoding? encoding ) where T : notnull => this.Deserialize<T> ( utf8JsonString );
 
 	/// <summary>
 	/// Deserializes a JSON string from a <see cref="TextReader"/> into an instance of type <typeparamref name="T"/>.
@@ -370,13 +401,22 @@ public sealed class JsonOptions {
 	public T Deserialize<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( TextReader reader ) where T : notnull => this.Deserialize ( reader ).Get<T> ();
 
 	/// <summary>
-	/// Deserializes a JSON string from a <see cref="Stream"/> into an instance of type <typeparamref name="T"/>.
+	/// Deserializes a UTF-8 JSON string from a <see cref="Stream"/> into an instance of type <typeparamref name="T"/>.
 	/// </summary>
 	/// <typeparam name="T">The type to deserialize into.</typeparam>
 	/// <param name="inputStream">The <see cref="Stream"/> containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when reading the stream.</param>
 	/// <returns>An instance of <typeparamref name="T"/> representing the deserialized JSON data.</returns>
-	public T Deserialize<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( Stream inputStream, Encoding? encoding ) where T : notnull => this.Deserialize ( inputStream, encoding ).Get<T> ();
+	public T Deserialize<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( Stream inputStream ) where T : notnull => this.Deserialize ( inputStream ).Get<T> ();
+
+	/// <summary>
+	/// Deserializes a UTF-8 JSON string from a <see cref="Stream"/> into an instance of type <typeparamref name="T"/>.
+	/// </summary>
+	/// <typeparam name="T">The type to deserialize into.</typeparam>
+	/// <param name="inputStream">The <see cref="Stream"/> containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <returns>An instance of <typeparamref name="T"/> representing the deserialized JSON data.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
+	public T Deserialize<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( Stream inputStream, Encoding? encoding ) where T : notnull => this.Deserialize<T> ( inputStream );
 
 	/// <summary>
 	/// Asynchronously deserializes a JSON value from the specified <paramref name="sr"/> text reader.
@@ -406,32 +446,55 @@ public sealed class JsonOptions {
 	}
 
 	/// <summary>
-	/// Asynchronously deserializes a JSON value from the specified <paramref name="inputStream"/> stream.
+	/// Asynchronously deserializes a JSON value from the specified <paramref name="inputStream"/> stream as UTF-8.
 	/// </summary>
 	/// <param name="inputStream">The stream containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when reading the stream.</param>
 	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
 	/// <returns>A task representing the asynchronous deserialization operation, returning the deserialized <see cref="JsonValue"/>.</returns>
-	/// <exception cref="ArgumentNullException">Thrown if <paramref name="inputStream"/> or <paramref name="encoding"/> is null.</exception>
-	public async Task<JsonValue> DeserializeAsync ( Stream inputStream, Encoding? encoding, CancellationToken cancellation = default ) {
+	/// <exception cref="ArgumentNullException">Thrown if <paramref name="inputStream"/> is null.</exception>
+	public async Task<JsonValue> DeserializeAsync ( Stream inputStream, CancellationToken cancellation = default ) {
 		ArgumentNullException.ThrowIfNull ( inputStream );
-		ArgumentNullException.ThrowIfNull ( encoding );
 
-		using var sr = new StreamReader ( inputStream, encoding ?? Encoding.UTF8 );
+		using var sr = new StreamReader ( inputStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false );
 		using var jr = new JsonReader ( sr, this );
 		return await jr.ParseAsync ( cancellation );
 	}
 
 	/// <summary>
-	/// Asynchronously deserializes a JSON value from the specified <paramref name="jsonText"/> read-only memory of bytes.
+	/// Asynchronously deserializes a JSON value from the specified <paramref name="inputStream"/> stream as UTF-8.
+	/// </summary>
+	/// <param name="inputStream">The stream containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A task representing the asynchronous deserialization operation, returning the deserialized <see cref="JsonValue"/>.</returns>
+	/// <exception cref="ArgumentNullException">Thrown if <paramref name="inputStream"/> is null.</exception>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
+	public async Task<JsonValue> DeserializeAsync ( Stream inputStream, Encoding? encoding, CancellationToken cancellation = default ) {
+		return await this.DeserializeAsync ( inputStream, cancellation );
+	}
+
+	/// <summary>
+	/// Asynchronously deserializes a JSON value from the specified <paramref name="jsonText"/> read-only memory of UTF-8 bytes.
 	/// </summary>
 	/// <param name="jsonText">The read-only memory of bytes containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when converting the bytes to a string. Defaults to <see cref="Encoding.UTF8"/> if null.</param>
 	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
 	/// <returns>A task representing the asynchronous deserialization operation, returning the deserialized <see cref="JsonValue"/>.</returns>
 	/// <exception cref="ArgumentNullException">Thrown if <paramref name="jsonText"/> is null.</exception>
+	public async Task<JsonValue> DeserializeAsync ( ReadOnlyMemory<byte> jsonText, CancellationToken cancellation = default ) {
+		return await this.DeserializeAsync ( new StringReader ( Encoding.UTF8.GetString ( jsonText.Span ) ), cancellation );
+	}
+
+	/// <summary>
+	/// Asynchronously deserializes a JSON value from the specified <paramref name="jsonText"/> read-only memory of UTF-8 bytes.
+	/// </summary>
+	/// <param name="jsonText">The read-only memory of bytes containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A task representing the asynchronous deserialization operation, returning the deserialized <see cref="JsonValue"/>.</returns>
+	/// <exception cref="ArgumentNullException">Thrown if <paramref name="jsonText"/> is null.</exception>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
 	public async Task<JsonValue> DeserializeAsync ( ReadOnlyMemory<byte> jsonText, Encoding? encoding, CancellationToken cancellation = default ) {
-		return await this.DeserializeAsync ( new StringReader ( (encoding ?? Encoding.UTF8).GetString ( jsonText.Span ) ), cancellation );
+		return await this.DeserializeAsync ( jsonText, cancellation );
 	}
 
 	/// <summary>
@@ -464,14 +527,24 @@ public sealed class JsonOptions {
 	public async Task<T> DeserializeAsync<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( string jsonText, CancellationToken cancellation = default ) where T : notnull => (await this.DeserializeAsync ( jsonText, cancellation )).Get<T> ();
 
 	/// <summary>
-	/// Asynchronously deserializes a JSON value from the specified <paramref name="jsonText"/> read-only memory of bytes into an instance of type <typeparamref name="T"/>.
+	/// Asynchronously deserializes a JSON value from the specified <paramref name="jsonText"/> read-only memory of UTF-8 bytes into an instance of type <typeparamref name="T"/>.
 	/// </summary>
 	/// <typeparam name="T">The type to deserialize into.</typeparam>
 	/// <param name="jsonText">The read-only memory of bytes containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when converting the bytes to a string. Defaults to <see cref="Encoding.UTF8"/> if null.</param>
 	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
 	/// <returns>A task representing the asynchronous deserialization operation, returning an instance of <typeparamref name="T"/> representing the deserialized JSON data.</returns>
-	public async Task<T> DeserializeAsync<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( ReadOnlyMemory<byte> jsonText, Encoding? encoding, CancellationToken cancellation = default ) where T : notnull => (await this.DeserializeAsync ( jsonText, encoding, cancellation )).Get<T> ();
+	public async Task<T> DeserializeAsync<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( ReadOnlyMemory<byte> jsonText, CancellationToken cancellation = default ) where T : notnull => (await this.DeserializeAsync ( jsonText, cancellation )).Get<T> ();
+
+	/// <summary>
+	/// Asynchronously deserializes a JSON value from the specified <paramref name="jsonText"/> read-only memory of UTF-8 bytes into an instance of type <typeparamref name="T"/>.
+	/// </summary>
+	/// <typeparam name="T">The type to deserialize into.</typeparam>
+	/// <param name="jsonText">The read-only memory of bytes containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A task representing the asynchronous deserialization operation, returning an instance of <typeparamref name="T"/> representing the deserialized JSON data.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
+	public async Task<T> DeserializeAsync<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( ReadOnlyMemory<byte> jsonText, Encoding? encoding, CancellationToken cancellation = default ) where T : notnull => (await this.DeserializeAsync<T> ( jsonText, cancellation ) );
 
 	/// <summary>
 	/// Asynchronously deserializes a JSON value from the specified <paramref name="utf8JsonString"/> read-only memory of characters into an instance of type <typeparamref name="T"/>.
@@ -483,28 +556,49 @@ public sealed class JsonOptions {
 	public async Task<T> DeserializeAsync<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( ReadOnlyMemory<char> utf8JsonString, CancellationToken cancellation = default ) where T : notnull => (await this.DeserializeAsync ( utf8JsonString, cancellation )).Get<T> ();
 
 	/// <summary>
-	/// Asynchronously deserializes a JSON value from the specified <paramref name="inputStream"/> stream into an instance of type <typeparamref name="T"/>.
+	/// Asynchronously deserializes a JSON value from the specified <paramref name="inputStream"/> stream as UTF-8 into an instance of type <typeparamref name="T"/>.
 	/// </summary>
 	/// <typeparam name="T">The type to deserialize into.</typeparam>
 	/// <param name="inputStream">The stream containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when reading the stream.</param>
 	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
 	/// <returns>A task representing the asynchronous deserialization operation, returning an instance of <typeparamref name="T"/> representing the deserialized JSON data.</returns>
-	public async Task<T> DeserializeAsync<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( Stream inputStream, Encoding? encoding, CancellationToken cancellation = default ) where T : notnull => (await this.DeserializeAsync ( inputStream, encoding, cancellation )).Get<T> ();
+	public async Task<T> DeserializeAsync<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( Stream inputStream, CancellationToken cancellation = default ) where T : notnull => (await this.DeserializeAsync ( inputStream, cancellation )).Get<T> ();
+
+	/// <summary>
+	/// Asynchronously deserializes a JSON value from the specified <paramref name="inputStream"/> stream as UTF-8 into an instance of type <typeparamref name="T"/>.
+	/// </summary>
+	/// <typeparam name="T">The type to deserialize into.</typeparam>
+	/// <param name="inputStream">The stream containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A task representing the asynchronous deserialization operation, returning an instance of <typeparamref name="T"/> representing the deserialized JSON data.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
+	public async Task<T> DeserializeAsync<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( Stream inputStream, Encoding? encoding, CancellationToken cancellation = default ) where T : notnull => await this.DeserializeAsync<T> ( inputStream, cancellation );
 	#endregion
 
 	#region TryDeserialize methods
 	/// <summary>
-	/// Attempts to deserialize a JSON value from the specified <paramref name="inputStream"/> stream.
+	/// Attempts to deserialize a JSON value from the specified <paramref name="inputStream"/> stream as UTF-8.
 	/// </summary>
 	/// <param name="inputStream">The stream containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when reading the stream. Defaults to <see cref="Encoding.Default"/> if null.</param>
 	/// <param name="result">The deserialized <see cref="JsonValue"/> if deserialization is successful.</param>
 	/// <returns>True if deserialization is successful; otherwise, false.</returns>
-	public bool TryDeserialize ( Stream inputStream, Encoding? encoding, out JsonValue result ) {
-		using var sr = new StreamReader ( inputStream, encoding ?? Encoding.Default );
+	public bool TryDeserialize ( Stream inputStream, out JsonValue result ) {
+		using var sr = new StreamReader ( inputStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false );
 		using var jr = new JsonReader ( sr, this );
 		return jr.TryParse ( out result );
+	}
+
+	/// <summary>
+	/// Attempts to deserialize a JSON value from the specified <paramref name="inputStream"/> stream as UTF-8.
+	/// </summary>
+	/// <param name="inputStream">The stream containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="result">The deserialized <see cref="JsonValue"/> if deserialization is successful.</param>
+	/// <returns>True if deserialization is successful; otherwise, false.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
+	public bool TryDeserialize ( Stream inputStream, Encoding? encoding, out JsonValue result ) {
+		return this.TryDeserialize ( inputStream, out result );
 	}
 
 	/// <summary>
@@ -547,17 +641,28 @@ public sealed class JsonOptions {
 	}
 
 	/// <summary>
-	/// Attempts to deserialize a JSON value from the specified <paramref name="jsonText"/> read-only span of bytes.
+	/// Attempts to deserialize a JSON value from the specified <paramref name="jsonText"/> read-only span of UTF-8 bytes.
 	/// </summary>
 	/// <param name="jsonText">The read-only span of bytes containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when converting the bytes to a string. Defaults to <see cref="Encoding.UTF8"/> if null.</param>
 	/// <param name="result">The deserialized <see cref="JsonValue"/> if deserialization is successful.</param>
 	/// <returns>True if deserialization is successful; otherwise, false.</returns>
-	public bool TryDeserialize ( in ReadOnlySpan<byte> jsonText, Encoding? encoding, out JsonValue result ) {
-		using var sr = new StringReader ( (encoding ?? Encoding.UTF8).GetString ( jsonText ) );
+	public bool TryDeserialize ( in ReadOnlySpan<byte> jsonText, out JsonValue result ) {
+		using var sr = new StringReader ( Encoding.UTF8.GetString ( jsonText ) );
 		using var jr = new JsonReader ( sr, this );
 
 		return jr.TryParse ( out result );
+	}
+
+	/// <summary>
+	/// Attempts to deserialize a JSON value from the specified <paramref name="jsonText"/> read-only span of UTF-8 bytes.
+	/// </summary>
+	/// <param name="jsonText">The read-only span of bytes containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="result">The deserialized <see cref="JsonValue"/> if deserialization is successful.</param>
+	/// <returns>True if deserialization is successful; otherwise, false.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
+	public bool TryDeserialize ( in ReadOnlySpan<byte> jsonText, Encoding? encoding, out JsonValue result ) {
+		return this.TryDeserialize ( jsonText, out result );
 	}
 
 	/// <summary>
@@ -572,14 +677,25 @@ public sealed class JsonOptions {
 	}
 
 	/// <summary>
-	/// Asynchronously attempts to deserialize a JSON value from the specified <paramref name="inputStream"/> stream.
+	/// Asynchronously attempts to deserialize a JSON value from the specified <paramref name="inputStream"/> stream as UTF-8.
 	/// </summary>
 	/// <param name="inputStream">The stream containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when reading the stream. Defaults to <see cref="Encoding.Default"/> if null.</param>
 	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
 	/// <returns>A task representing the asynchronous deserialization operation, returning a tuple containing a boolean indicating whether deserialization was successful and the deserialized <see cref="JsonValue"/>.</returns>
+	public Task<JsonDeserializationResult> TryDeserializeAsync ( Stream inputStream, CancellationToken cancellation = default ) {
+		return this.TryDeserializeAsync ( new StreamReader ( inputStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false ), cancellation );
+	}
+
+	/// <summary>
+	/// Asynchronously attempts to deserialize a JSON value from the specified <paramref name="inputStream"/> stream as UTF-8.
+	/// </summary>
+	/// <param name="inputStream">The stream containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A task representing the asynchronous deserialization operation, returning a tuple containing a boolean indicating whether deserialization was successful and the deserialized <see cref="JsonValue"/>.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
 	public Task<JsonDeserializationResult> TryDeserializeAsync ( Stream inputStream, Encoding? encoding, CancellationToken cancellation = default ) {
-		return this.TryDeserializeAsync ( new StreamReader ( inputStream, encoding ?? Encoding.Default ), cancellation );
+		return this.TryDeserializeAsync ( inputStream, cancellation );
 	}
 
 	/// <summary>
@@ -603,14 +719,25 @@ public sealed class JsonOptions {
 	}
 
 	/// <summary>
-	/// Asynchronously attempts to deserialize a JSON value from the specified <paramref name="jsonText"/> read-only memory of bytes.
+	/// Asynchronously attempts to deserialize a JSON value from the specified <paramref name="jsonText"/> read-only memory of UTF-8 bytes.
 	/// </summary>
 	/// <param name="jsonText">The read-only memory of bytes containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when converting the bytes to a string. Defaults to <see cref="Encoding.UTF8"/> if null.</param>
 	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
 	/// <returns>A task representing the asynchronous deserialization operation, returning a tuple containing a boolean indicating whether deserialization was successful and the deserialized <see cref="JsonValue"/>.</returns>
+	public Task<JsonDeserializationResult> TryDeserializeAsync ( ReadOnlyMemory<byte> jsonText, CancellationToken cancellation = default ) {
+		return this.TryDeserializeAsync ( new StringReader ( Encoding.UTF8.GetString ( jsonText.Span ) ), cancellation );
+	}
+
+	/// <summary>
+	/// Asynchronously attempts to deserialize a JSON value from the specified <paramref name="jsonText"/> read-only memory of UTF-8 bytes.
+	/// </summary>
+	/// <param name="jsonText">The read-only memory of bytes containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A task representing the asynchronous deserialization operation, returning a tuple containing a boolean indicating whether deserialization was successful and the deserialized <see cref="JsonValue"/>.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
 	public Task<JsonDeserializationResult> TryDeserializeAsync ( ReadOnlyMemory<byte> jsonText, Encoding? encoding, CancellationToken cancellation = default ) {
-		return this.TryDeserializeAsync ( new StringReader ( (encoding ?? Encoding.UTF8).GetString ( jsonText.Span ) ), cancellation );
+		return this.TryDeserializeAsync ( jsonText, cancellation );
 	}
 
 	/// <summary>
@@ -643,15 +770,27 @@ public sealed class JsonOptions {
 	}
 
 	/// <summary>
-	/// Asynchronously attempts to deserialize a JSON value of type <typeparamref name="T"/> from the specified <paramref name="jsonText"/> read-only memory of bytes.
+	/// Asynchronously attempts to deserialize a JSON value of type <typeparamref name="T"/> from the specified <paramref name="jsonText"/> read-only memory of UTF-8 bytes.
 	/// </summary>
 	/// <typeparam name="T">The type to deserialize the JSON value to.</typeparam>
 	/// <param name="jsonText">The read-only memory of bytes containing the JSON data to deserialize.</param>
-	/// <param name="encoding">The encoding to use when converting the bytes to a string. Defaults to <see cref="Encoding.UTF8"/> if <see langword="null"/>.</param>
 	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
 	/// <returns>A task representing the asynchronous deserialization operation, returning a <see cref="JsonDeserializationResult{T}"/>.</returns>
+	public Task<JsonDeserializationResult<T>> TryDeserializeAsync<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( ReadOnlyMemory<byte> jsonText, CancellationToken cancellation = default ) {
+		return this.TryDeserializeAsync<T> ( new StringReader ( Encoding.UTF8.GetString ( jsonText.Span ) ), cancellation );
+	}
+
+	/// <summary>
+	/// Asynchronously attempts to deserialize a JSON value of type <typeparamref name="T"/> from the specified <paramref name="jsonText"/> read-only memory of UTF-8 bytes.
+	/// </summary>
+	/// <typeparam name="T">The type to deserialize the JSON value to.</typeparam>
+	/// <param name="jsonText">The read-only memory of bytes containing the JSON data to deserialize.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A task representing the asynchronous deserialization operation, returning a <see cref="JsonDeserializationResult{T}"/>.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
 	public Task<JsonDeserializationResult<T>> TryDeserializeAsync<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] T> ( ReadOnlyMemory<byte> jsonText, Encoding? encoding, CancellationToken cancellation = default ) {
-		return this.TryDeserializeAsync<T> ( new StringReader ( (encoding ?? Encoding.UTF8).GetString ( jsonText.Span ) ), cancellation );
+		return this.TryDeserializeAsync<T> ( jsonText, cancellation );
 	}
 	#endregion
 
@@ -675,13 +814,23 @@ public sealed class JsonOptions {
 	}
 
 	/// <summary>
-	/// Determines whether the specified <paramref name="jsonText"/> read-only span of bytes is valid JSON.
+	/// Determines whether the specified <paramref name="jsonText"/> read-only span of UTF-8 bytes is valid JSON.
 	/// </summary>
 	/// <param name="jsonText">The read-only span of bytes to check for validity.</param>
-	/// <param name="encoding">The encoding to use when converting the bytes to a string. Defaults to <see cref="Encoding.UTF8"/> if null.</param>
 	/// <returns>True if the span is valid JSON; otherwise, false.</returns>
+	public bool IsValidJson ( in ReadOnlySpan<byte> jsonText ) {
+		return this.TryDeserialize ( jsonText, out _ );
+	}
+
+	/// <summary>
+	/// Determines whether the specified <paramref name="jsonText"/> read-only span of UTF-8 bytes is valid JSON.
+	/// </summary>
+	/// <param name="jsonText">The read-only span of bytes to check for validity.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <returns>True if the span is valid JSON; otherwise, false.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
 	public bool IsValidJson ( in ReadOnlySpan<byte> jsonText, Encoding? encoding ) {
-		return this.TryDeserialize ( jsonText, encoding, out _ );
+		return this.IsValidJson ( jsonText );
 	}
 
 	/// <summary>
@@ -694,13 +843,23 @@ public sealed class JsonOptions {
 	}
 
 	/// <summary>
-	/// Determines whether the JSON data in the specified <paramref name="inputStream"/> stream is valid.
+	/// Determines whether the UTF-8 JSON data in the specified <paramref name="inputStream"/> stream is valid.
 	/// </summary>
 	/// <param name="inputStream">The stream containing the JSON data to check for validity.</param>
-	/// <param name="encoding">The encoding to use when reading the stream.</param>
 	/// <returns>True if the JSON data is valid; otherwise, false.</returns>
+	public bool IsValidJson ( Stream inputStream ) {
+		return this.TryDeserialize ( inputStream, out _ );
+	}
+
+	/// <summary>
+	/// Determines whether the UTF-8 JSON data in the specified <paramref name="inputStream"/> stream is valid.
+	/// </summary>
+	/// <param name="inputStream">The stream containing the JSON data to check for validity.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <returns>True if the JSON data is valid; otherwise, false.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
 	public bool IsValidJson ( Stream inputStream, Encoding? encoding ) {
-		return this.TryDeserialize ( inputStream, encoding, out _ );
+		return this.IsValidJson ( inputStream );
 	}
 
 	/// <summary>
@@ -724,25 +883,47 @@ public sealed class JsonOptions {
 	}
 
 	/// <summary>
-	/// Asynchronously determines whether the JSON data in the specified <paramref name="inputStream"/> stream is valid.
+	/// Asynchronously determines whether the UTF-8 JSON data in the specified <paramref name="inputStream"/> stream is valid.
 	/// </summary>
 	/// <param name="inputStream">The stream containing the JSON data to check for validity.</param>
-	/// <param name="encoding">The encoding to use when reading the stream. Defaults to <see cref="Encoding.Default"/> if null.</param>
 	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
 	/// <returns>A value task representing the asynchronous operation, returning true if the JSON data is valid; otherwise, false.</returns>
-	public async ValueTask<bool> IsValidJsonAsync ( Stream inputStream, Encoding? encoding, CancellationToken cancellation = default ) {
-		return (await this.TryDeserializeAsync ( inputStream, encoding, cancellation ).ConfigureAwait ( false )).Success;
+	public async ValueTask<bool> IsValidJsonAsync ( Stream inputStream, CancellationToken cancellation = default ) {
+		return (await this.TryDeserializeAsync ( inputStream, cancellation ).ConfigureAwait ( false )).Success;
 	}
 
 	/// <summary>
-	/// Asynchronously determines whether the specified <paramref name="jsonText"/> read-only memory of bytes is valid JSON.
+	/// Asynchronously determines whether the UTF-8 JSON data in the specified <paramref name="inputStream"/> stream is valid.
+	/// </summary>
+	/// <param name="inputStream">The stream containing the JSON data to check for validity.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A value task representing the asynchronous operation, returning true if the JSON data is valid; otherwise, false.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
+	public async ValueTask<bool> IsValidJsonAsync ( Stream inputStream, Encoding? encoding, CancellationToken cancellation = default ) {
+		return await this.IsValidJsonAsync ( inputStream, cancellation ).ConfigureAwait ( false );
+	}
+
+	/// <summary>
+	/// Asynchronously determines whether the specified <paramref name="jsonText"/> read-only memory of UTF-8 bytes is valid JSON.
 	/// </summary>
 	/// <param name="jsonText">The read-only memory of bytes to check for validity.</param>
-	/// <param name="encoding">The encoding to use when converting the bytes to a string. Defaults to <see cref="Encoding.UTF8"/> if null.</param>
 	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
 	/// <returns>A value task representing the asynchronous operation, returning true if the span is valid JSON; otherwise, false.</returns>
+	public async ValueTask<bool> IsValidJsonAsync ( ReadOnlyMemory<byte> jsonText, CancellationToken cancellation = default ) {
+		return (await this.TryDeserializeAsync ( jsonText, cancellation ).ConfigureAwait ( false )).Success;
+	}
+
+	/// <summary>
+	/// Asynchronously determines whether the specified <paramref name="jsonText"/> read-only memory of UTF-8 bytes is valid JSON.
+	/// </summary>
+	/// <param name="jsonText">The read-only memory of bytes to check for validity.</param>
+	/// <param name="encoding">Obsolete. JSON text is always read as UTF-8.</param>
+	/// <param name="cancellation">The cancellation token to use for the asynchronous operation. Defaults to <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A value task representing the asynchronous operation, returning true if the span is valid JSON; otherwise, false.</returns>
+	[Obsolete ( JsonEncodingObsoleteMessage )]
 	public async ValueTask<bool> IsValidJsonAsync ( ReadOnlyMemory<byte> jsonText, Encoding? encoding, CancellationToken cancellation = default ) {
-		return (await this.TryDeserializeAsync ( jsonText, encoding, cancellation ).ConfigureAwait ( false )).Success;
+		return await this.IsValidJsonAsync ( jsonText, cancellation ).ConfigureAwait ( false );
 	}
 	#endregion
 }
