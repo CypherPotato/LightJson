@@ -32,6 +32,7 @@ public sealed class JsonOptions {
 			new GuidConverter(),
 			new EnumConverter(),
 			new DateTimeConverter(),
+			new DateTimeOffsetConverter(),
 			new DateOnlyConverter(),
 			new TimeOnlyConverter(),
 			new TimeSpanConverter(),

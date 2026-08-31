@@ -39,6 +39,16 @@ namespace LightJsonTests {
         }
 
         [TestMethod]
+        public void DateTimeOffsetConverter_RoundTrip_PreservesDateTimeOffset () {
+            var dateTimeOffset = new DateTimeOffset ( 2023, 10, 27, 14, 30, 15, 123, TimeSpan.FromHours ( -3 ) ).AddTicks ( 4567 );
+            var holder = new Holder<DateTimeOffset> { Value = dateTimeOffset };
+            var json = JsonValue.Serialize ( holder ).ToString ();
+            var deserialized = JsonValue.Parse ( json, null ).Get<Holder<DateTimeOffset>> ();
+            Assert.AreEqual ( dateTimeOffset, deserialized.Value );
+            Assert.AreEqual ( dateTimeOffset.Offset, deserialized.Value.Offset );
+        }
+
+        [TestMethod]
         public void TimeSpanConverter_RoundTrip_PreservesTimeSpan () {
             var ts = TimeSpan.FromMinutes ( 123 );
             var holder = new Holder<TimeSpan> { Value = ts };
