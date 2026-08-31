@@ -6,6 +6,52 @@ namespace LightJsonTests {
     [TestClass]
     public class JsonObjectSerializationTests {
         [TestMethod]
+        public void CopyConstructor_CopiesPropertiesWithoutSharingTheDictionary () {
+            var source = new JsonObject {
+                [ "name" ] = "Ada",
+                [ "nested" ] = new JsonObject { [ "value" ] = 1 }
+            };
+            var copy = new JsonObject ( source );
+
+            copy [ "name" ] = "Grace";
+
+            Assert.AreEqual ( "Ada", source [ "name" ].GetString () );
+            Assert.AreEqual ( "Grace", copy [ "name" ].GetString () );
+            Assert.AreSame ( source [ "nested" ].GetJsonObject (), copy [ "nested" ].GetJsonObject () );
+        }
+
+        [TestMethod]
+        public void FlatMerge_OverwritesOnlyFirstLevelProperties () {
+            var a = new JsonObject {
+                [ "name" ] = "Ada",
+                [ "nested" ] = new JsonObject { [ "left" ] = true }
+            };
+            var b = new JsonObject {
+                [ "name" ] = "Grace",
+                [ "nested" ] = new JsonObject { [ "right" ] = true }
+            };
+
+            var merged = JsonObject.FlatMerge ( a, b );
+
+            Assert.AreEqual ( "Ada", a [ "name" ].GetString () );
+            Assert.AreEqual ( "Grace", merged [ "name" ].GetString () );
+            Assert.IsFalse ( merged [ "nested" ].GetJsonObject ().ContainsKey ( "left" ) );
+            Assert.IsTrue ( merged [ "nested" ].GetJsonObject ().ContainsKey ( "right" ) );
+        }
+
+        [TestMethod]
+        public void FlatMerge_MultipleSources_UsesTheLastValue () {
+            var merged = JsonObject.FlatMerge (
+                new JsonObject { [ "value" ] = 1 },
+                new JsonObject { [ "value" ] = 2, [ "first" ] = true },
+                new JsonObject { [ "value" ] = 3, [ "last" ] = true } );
+
+            Assert.AreEqual ( 3, merged [ "value" ].GetInteger () );
+            Assert.IsTrue ( merged [ "first" ].GetBoolean () );
+            Assert.IsTrue ( merged [ "last" ].GetBoolean () );
+        }
+
+        [TestMethod]
         public void Serialize_EmptyObject_ReturnsEmptyJsonString () {
             var obj = new JsonObject ();
             var json = obj.ToString ();
