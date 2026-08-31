@@ -156,7 +156,9 @@ static class JsonSchemaLoader {
 	}
 
 	private static JsonSchema? TryGetSchemaFromConverter ( Type type, JsonOptions options ) {
-		foreach (var converter in options.Converters) {
+		IList<LightJson.Converters.JsonConverter> converters = [ .. options.Converters, .. JsonOptions.RequiredConverters ];
+
+		foreach (var converter in converters) {
 			if (converter.CanSerialize ( type, options )) {
 				// Try to get schema from converter
 				// Converters that override GetSchema will return a schema
