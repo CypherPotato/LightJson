@@ -1,27 +1,33 @@
 ﻿using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace LightJson.Serialization {
 	using ErrorType = JsonSerializationException.ErrorType;
 
 	/// <summary>
-	/// Represents a TextWriter adapter that can write string representations of JsonValues.
+	/// Writes JSON values as UTF-8 bytes to a stream.
 	/// </summary>
 	public sealed class JsonWriter : IDisposable {
+		private const int BufferSize = 128 * 1024;
+		private static readonly Encoding Utf8Encoding = new UTF8Encoding ( encoderShouldEmitUTF8Identifier: false );
+		private readonly Encoder encoder = Utf8Encoding.GetEncoder ();
+		private readonly HashSet<IEnumerable<JsonValue>> renderingCollections;
+		private readonly bool leaveOpen;
+		private readonly MemoryStream? stringOutput;
+		private byte[]? buffer;
+		private int bufferPosition;
 		private int indent;
 		private bool isNewLine;
-
-		/// <summary>
-		/// A set of containing all the collection objects (JsonObject/JsonArray) being rendered.
-		/// It is used to prevent circular references; since collections that contain themselves
-		/// will never finish rendering.
-		/// </summary>
-		private readonly HashSet<IEnumerable<JsonValue>> renderingCollections;
+		private bool isFlushFailed;
 
 		/// <summary>
 		/// Gets or sets the string representing a indent in the output.
@@ -44,9 +50,9 @@ namespace LightJson.Serialization {
 		public bool SortObjects { get; set; }
 
 		/// <summary>
-		/// Gets or sets the TextWriter to which this JsonWriter writes.
+		/// Gets the stream to which this writer writes UTF-8 JSON data.
 		/// </summary>
-		public TextWriter InnerWriter { get; }
+		public Stream InnerStream { get; }
 
 		/// <summary>
 		/// Gets or sets an boolean indicating whether this <see cref="JsonWriter"/> should
@@ -70,25 +76,38 @@ namespace LightJson.Serialization {
 		public JsonInfinityHandleOption InfinityHandleOption { get; set; } = JsonInfinityHandleOption.WriteNull;
 
 		/// <summary>
-		/// Initializes an new instance of <see cref="JsonWriter"/>.
+		/// Initializes a new writer backed by an internal memory stream.
 		/// </summary>
-		public JsonWriter () {
-			this.InnerWriter = new StringWriter ();
-			this.renderingCollections = [];
+		public JsonWriter () : this ( new MemoryStream (), JsonOptions.Default, leaveOpen: false, stringOutput: true ) {
+		}
+
+		private JsonWriter ( JsonOptions options ) : this ( new MemoryStream (), options, leaveOpen: false, stringOutput: true ) {
 		}
 
 		/// <summary>
-		/// Initializes a new instance of JsonWriter.
+		/// Initializes a writer that writes UTF-8 JSON data to the specified stream.
 		/// </summary>
-		/// <param name="innerWriter">The TextWriter used to write JsonValues.</param>
-		public JsonWriter ( TextWriter innerWriter ) : this ( innerWriter, JsonOptions.Default ) { }
+		/// <param name="innerStream">The stream used to write JSON values.</param>
+		public JsonWriter ( Stream innerStream ) : this ( innerStream, JsonOptions.Default ) {
+		}
 
 		/// <summary>
-		/// Initializes a new instance of JsonWriter.
+		/// Initializes a writer that writes UTF-8 JSON data to the specified stream.
 		/// </summary>
-		/// <param name="innerWriter">The TextWriter used to write JsonValues.</param>
-		/// <param name="options">The JsonOptions used to write data.</param>
-		public JsonWriter ( TextWriter innerWriter, JsonOptions options ) {
+		/// <param name="innerStream">The stream used to write JSON values.</param>
+		/// <param name="options">The options used to write data.</param>
+		/// <param name="leaveOpen">Whether to leave <paramref name="innerStream"/> open when this writer is disposed.</param>
+		public JsonWriter ( Stream innerStream, JsonOptions options, bool leaveOpen = false ) : this ( innerStream, options, leaveOpen, stringOutput: false ) {
+		}
+
+		private JsonWriter ( Stream innerStream, JsonOptions options, bool leaveOpen, bool stringOutput ) {
+			ArgumentNullException.ThrowIfNull ( innerStream );
+			ArgumentNullException.ThrowIfNull ( options );
+
+			if (!innerStream.CanWrite) {
+				throw new ArgumentException ( "The stream must support writing.", nameof ( innerStream ) );
+			}
+
 			if (options.WriteIndented) {
 				this.UseIndentedSyntax ();
 			}
@@ -96,17 +115,96 @@ namespace LightJson.Serialization {
 			this.NamingPolicy = options.NamingPolicy;
 			this.InfinityHandleOption = options.InfinityHandler;
 			this.renderingCollections = [];
-			this.InnerWriter = innerWriter;
+			this.InnerStream = innerStream;
+			this.leaveOpen = leaveOpen;
+			this.stringOutput = stringOutput ? (MemoryStream) innerStream : null;
 			this.StringEncoder = options.StringEncoder;
+			this.buffer = ArrayPool<byte>.Shared.Rent ( BufferSize );
 		}
 
-		private void Write ( string? text ) {
+		private byte[] GetBuffer () {
+			return this.buffer ?? throw new ObjectDisposedException ( nameof ( JsonWriter ) );
+		}
+
+		private void PrepareWrite () {
+			_ = this.GetBuffer ();
 			if (this.isNewLine) {
 				this.isNewLine = false;
 				this.WriteIndentation ();
 			}
+		}
 
-			this.InnerWriter.Write ( text );
+		private void Write ( string? text ) {
+			this.PrepareWrite ();
+			if (text is not null) {
+				this.WriteUtf8 ( text.AsSpan () );
+			}
+		}
+
+		private void Write ( ReadOnlySpan<byte> bytes ) {
+			this.PrepareWrite ();
+			this.WriteBytes ( bytes );
+		}
+
+		private void WriteBytes ( ReadOnlySpan<byte> bytes ) {
+			while (!bytes.IsEmpty) {
+				var buffer = this.GetBuffer ();
+				int available = BufferSize - this.bufferPosition;
+				if (available == 0) {
+					this.FlushBuffer ();
+					continue;
+				}
+
+				int bytesToCopy = Math.Min ( bytes.Length, available );
+				bytes [..bytesToCopy].CopyTo ( buffer.AsSpan ( this.bufferPosition ) );
+				this.bufferPosition += bytesToCopy;
+				bytes = bytes [bytesToCopy..];
+			}
+		}
+
+		private void WriteUtf8 ( ReadOnlySpan<char> text ) {
+			bool completed = false;
+			while (!completed) {
+				var buffer = this.GetBuffer ();
+				int available = BufferSize - this.bufferPosition;
+				if (available < 4) {
+					this.FlushBuffer ();
+					continue;
+				}
+
+				this.encoder.Convert (
+					text,
+					buffer.AsSpan ( this.bufferPosition, available ),
+					flush: true,
+					out int charsUsed,
+					out int bytesUsed,
+					out completed );
+
+				this.bufferPosition += bytesUsed;
+				text = text [charsUsed..];
+
+				if (!completed && (this.bufferPosition == BufferSize || (charsUsed == 0 && bytesUsed == 0))) {
+					this.FlushBuffer ();
+				}
+			}
+		}
+
+		private void FlushBuffer () {
+			if (this.bufferPosition == 0) {
+				return;
+			}
+
+			this.InnerStream.Write ( this.GetBuffer (), 0, this.bufferPosition );
+			this.bufferPosition = 0;
+		}
+
+		private async Task FlushBufferAsync ( CancellationToken cancellationToken ) {
+			if (this.bufferPosition == 0) {
+				return;
+			}
+
+			await this.InnerStream.WriteAsync ( this.GetBuffer ().AsMemory ( 0, this.bufferPosition ), cancellationToken ).ConfigureAwait ( false );
+			this.bufferPosition = 0;
 		}
 
 		private void WriteJsonKey ( string key ) {
@@ -119,60 +217,43 @@ namespace LightJson.Serialization {
 		}
 
 		private void WriteEncodedString ( string text ) {
-			this.Write ( "\"" );
+			this.Write ( "\""u8 );
 
 			if (this.StringEncoder is not null) {
-				this.InnerWriter.Write ( this.StringEncoder.Encode ( text ) );
+				this.WriteUtf8 ( this.StringEncoder.Encode ( text ).AsSpan () );
 			}
 			else {
-				for (int i = 0; i < text.Length; i += 1) {
-					var currentChar = text [ i ];
+				int segmentStart = 0;
+				for (int i = 0; i < text.Length; i++) {
+					ReadOnlySpan<byte> escaped = text [i] switch {
+						'\\' => "\\\\"u8,
+						'\"' => "\\\""u8,
+						'/' => "\\/"u8,
+						'\b' => "\\b"u8,
+						'\f' => "\\f"u8,
+						'\n' => "\\n"u8,
+						'\r' => "\\r"u8,
+						'\t' => "\\t"u8,
+						_ => default
+					};
 
-					switch (currentChar) {
-						case '\\':
-							this.InnerWriter.Write ( "\\\\" );
-							break;
-
-						case '\"':
-							this.InnerWriter.Write ( "\\\"" );
-							break;
-
-						case '/':
-							this.InnerWriter.Write ( "\\/" );
-							break;
-
-						case '\b':
-							this.InnerWriter.Write ( "\\b" );
-							break;
-
-						case '\f':
-							this.InnerWriter.Write ( "\\f" );
-							break;
-
-						case '\n':
-							this.InnerWriter.Write ( "\\n" );
-							break;
-
-						case '\r':
-							this.InnerWriter.Write ( "\\r" );
-							break;
-
-						case '\t':
-							this.InnerWriter.Write ( "\\t" );
-							break;
-
-						default:
-							this.InnerWriter.Write ( currentChar );
-							break;
+					if (escaped.IsEmpty) {
+						continue;
 					}
+
+					this.WriteUtf8 ( text.AsSpan ( segmentStart, i - segmentStart ) );
+					this.WriteBytes ( escaped );
+					segmentStart = i + 1;
 				}
+
+				this.WriteUtf8 ( text.AsSpan ( segmentStart ) );
 			}
 
-			this.Write ( "\"" );
+			this.Write ( "\""u8 );
 		}
 
 		private void WriteIndentation () {
-			for (var i = 0; i < this.indent; i += 1) {
+			for (var i = 0; i < this.indent; i++) {
 				this.Write ( this.IndentString );
 			}
 		}
@@ -186,7 +267,7 @@ namespace LightJson.Serialization {
 			this.isNewLine = true;
 		}
 
-		private void WriteLine ( string line ) {
+		private void WriteLine ( ReadOnlySpan<byte> line ) {
 			this.Write ( line );
 			this.WriteLine ();
 		}
@@ -204,11 +285,11 @@ namespace LightJson.Serialization {
 		private void Render ( JsonValue value ) {
 			switch (value.Type) {
 				case JsonValueType.Null:
-					this.Write ( "null" );
+					this.Write ( "null"u8 );
 					break;
 
 				case JsonValueType.Boolean:
-					this.Write ( value.GetBoolean () ? "true" : "false" );
+					this.Write ( value.GetBoolean () ? "true"u8 : "false"u8 );
 					break;
 
 				case JsonValueType.Number:
@@ -216,38 +297,40 @@ namespace LightJson.Serialization {
 					if (double.IsNaN ( number )) {
 						switch (this.InfinityHandleOption) {
 							case JsonInfinityHandleOption.WriteZero:
-								this.Write ( "0" );
+								this.Write ( "0"u8 );
 								break;
 							case JsonInfinityHandleOption.ReplaceWithString:
-								this.Write ( "\"NaN\"" );
+								this.Write ( "\"NaN\""u8 );
 								break;
 							case JsonInfinityHandleOption.ThrowException:
-								throw new JsonSerializationException ( ErrorType.InvalidValueType ); // Or a specific error
+								throw new JsonSerializationException ( ErrorType.InvalidValueType );
 							case JsonInfinityHandleOption.WriteNull:
 							default:
-								this.Write ( "null" );
+								this.Write ( "null"u8 );
 								break;
 						}
 					}
 					else if (double.IsPositiveInfinity ( number ) || double.IsNegativeInfinity ( number )) {
 						switch (this.InfinityHandleOption) {
 							case JsonInfinityHandleOption.WriteZero:
-								this.Write ( "0" );
+								this.Write ( "0"u8 );
 								break;
 							case JsonInfinityHandleOption.ReplaceWithString:
-								this.Write ( double.IsPositiveInfinity ( number ) ? "\"Infinity\"" : "\"-Infinity\"" );
+								this.Write ( double.IsPositiveInfinity ( number ) ? "\"Infinity\""u8 : "\"-Infinity\""u8 );
 								break;
 							case JsonInfinityHandleOption.ThrowException:
 								throw new JsonSerializationException ( ErrorType.InvalidValueType );
 							case JsonInfinityHandleOption.WriteNull:
 							default:
-								this.Write ( "null" );
+								this.Write ( "null"u8 );
 								break;
 						}
 					}
 					else {
-						string numberStr = ((decimal) number).ToString ( CultureInfo.InvariantCulture );
-						this.Write ( numberStr );
+						Span<char> numberBuffer = stackalloc char[64];
+						_ = ((decimal) number).TryFormat ( numberBuffer, out int charsWritten, provider: CultureInfo.InvariantCulture );
+						this.PrepareWrite ();
+						this.WriteUtf8 ( numberBuffer [..charsWritten] );
 					}
 					break;
 
@@ -277,8 +360,8 @@ namespace LightJson.Serialization {
 
 		private void Render ( JsonArray value ) {
 			this.AddRenderingCollection ( value );
-			this.WriteLine ( "[" );
-			this.indent += 1;
+			this.WriteLine ( "["u8 );
+			this.indent++;
 
 			using (var enumerator = value.GetEnumerator ()) {
 				var hasNext = enumerator.MoveNext ();
@@ -292,7 +375,7 @@ namespace LightJson.Serialization {
 					hasNext = enumerator.MoveNext ();
 
 					if (hasNext) {
-						this.WriteLine ( "," );
+						this.WriteLine ( ","u8 );
 					}
 					else {
 						this.WriteLine ();
@@ -300,39 +383,43 @@ namespace LightJson.Serialization {
 				}
 			}
 
-			this.indent -= 1;
-			this.Write ( "]" );
+			this.indent--;
+			this.Write ( "]"u8 );
 			this.RemoveRenderingCollection ( value );
 		}
 
 		private void Render ( JsonObject value ) {
 			if (value.Count == 0) {
-				this.Write ( "{}" );
+				this.Write ( "{}"u8 );
 				return;
 			}
+
 			this.AddRenderingCollection ( value );
-			this.WriteLine ( "{" );
-			this.indent += 1;
+			this.WriteLine ( "{"u8 );
+			this.indent++;
 
 			using (var enumerator = this.GetJsonObjectEnumerator ( value )) {
 				var hasNext = enumerator.MoveNext ();
 				while (hasNext) {
-					if (!enumerator.Current.Value.IsDefined)
+					if (!enumerator.Current.Value.IsDefined) {
+						hasNext = enumerator.MoveNext ();
 						continue;
+					}
 
 					string key = enumerator.Current.Key;
-					if (!value.PreserveExactNamingConvention)
+					if (!value.PreserveExactNamingConvention) {
 						key = this.NamingPolicy?.ConvertName ( key ) ?? key;
+					}
 
 					this.WriteJsonKey ( key );
-					this.Write ( ":" );
+					this.Write ( ":"u8 );
 					this.WriteSpacing ();
 					this.Render ( enumerator.Current.Value );
 
 					hasNext = enumerator.MoveNext ();
 
 					if (hasNext) {
-						this.WriteLine ( "," );
+						this.WriteLine ( ","u8 );
 					}
 					else {
 						this.WriteLine ();
@@ -340,13 +427,14 @@ namespace LightJson.Serialization {
 				}
 			}
 
-			this.indent -= 1;
-			this.Write ( "}" );
+			this.indent--;
+			this.Write ( "}"u8 );
 			this.RemoveRenderingCollection ( value );
 		}
 
 		private void Render ( JsonRawValue rawValue ) {
-			rawValue.SerializeToStream ( this.InnerWriter );
+			this.PrepareWrite ();
+			rawValue.SerializeToStream ( new RawValueStream ( this ) );
 		}
 
 		private IEnumerator<KeyValuePair<string, JsonValue>> GetJsonObjectEnumerator ( JsonObject jsonObject ) {
@@ -356,15 +444,16 @@ namespace LightJson.Serialization {
 					.OrderBy ( o => o.Key, StringComparer.Ordinal )
 					.GetEnumerator ();
 			}
-			else {
-				return jsonObject.GetEnumerator ();
-			}
+
+			return jsonObject.GetEnumerator ();
 		}
 
 		/// <summary>
 		/// Sets this <see cref="JsonWriter"/> to write using an pretty, indented JSON syntax.
 		/// </summary>
-		public void UseIndentedSyntax () => UseIndentedSyntax ( true );
+		public void UseIndentedSyntax () {
+			this.UseIndentedSyntax ( true );
+		}
 
 		/// <summary>
 		/// Enables or disables indented syntax formatting for output.
@@ -428,26 +517,64 @@ namespace LightJson.Serialization {
 		/// <param name="multiLine">Optional. Specifies if the comment should be written using an multi-line syntax or inline syntax.</param>
 		/// <param name="padTopLine">Optional. Specifies if the writer should write and empty line before the comment.</param>
 		public void WriteComment ( string comment, bool multiLine = false, bool padTopLine = true ) {
-			if (padTopLine)
-				this.InnerWriter.WriteLine ();
+			ArgumentNullException.ThrowIfNull ( comment );
+			_ = this.GetBuffer ();
 
-			string [] lines = comment.Split ( '\n' );
+			if (padTopLine) {
+				this.WriteUtf8 ( Environment.NewLine.AsSpan () );
+			}
+
+			string[] lines = comment.Split ( '\n' );
 
 			if (multiLine) {
 				this.WriteIndentation ();
-				this.InnerWriter.WriteLine ( "/*" );
+				this.WriteUtf8 ( "/*".AsSpan () );
+				this.WriteUtf8 ( Environment.NewLine.AsSpan () );
 				for (int i = 0; i < lines.Length; i++) {
 					this.WriteIndentation ();
-					this.InnerWriter.WriteLine ( " * " + lines [ i ].TrimEnd () );
+					this.WriteUtf8 ( " * ".AsSpan () );
+					this.WriteUtf8 ( lines [i].TrimEnd ().AsSpan () );
+					this.WriteUtf8 ( Environment.NewLine.AsSpan () );
 				}
 				this.WriteIndentation ();
-				this.InnerWriter.WriteLine ( "*/" );
+				this.WriteUtf8 ( "*/".AsSpan () );
+				this.WriteUtf8 ( Environment.NewLine.AsSpan () );
 			}
 			else {
 				for (int i = 0; i < lines.Length; i++) {
 					this.WriteIndentation ();
-					this.InnerWriter.WriteLine ( "// " + lines [ i ].TrimEnd () );
+					this.WriteUtf8 ( "// ".AsSpan () );
+					this.WriteUtf8 ( lines [i].TrimEnd ().AsSpan () );
+					this.WriteUtf8 ( Environment.NewLine.AsSpan () );
 				}
+			}
+		}
+
+		/// <summary>
+		/// Flushes buffered JSON data to the underlying stream.
+		/// </summary>
+		public void Flush () {
+			_ = this.GetBuffer ();
+			this.FlushBuffer ();
+			this.InnerStream.Flush ();
+		}
+
+		/// <summary>
+		/// Asynchronously flushes buffered JSON data to the underlying stream.
+		/// </summary>
+		/// <param name="cancellationToken">The token used to cancel the asynchronous operation.</param>
+		/// <returns>A task representing the asynchronous flush operation.</returns>
+		/// <remarks>If the flush fails or is canceled, buffered data is treated as unrecoverable:
+		/// <see cref="Dispose"/> returns the pool buffer without retrying the flush.</remarks>
+		public async Task FlushAsync ( CancellationToken cancellationToken = default ) {
+			_ = this.GetBuffer ();
+			try {
+				await this.FlushBufferAsync ( cancellationToken ).ConfigureAwait ( false );
+				await this.InnerStream.FlushAsync ( cancellationToken ).ConfigureAwait ( false );
+			}
+			catch (Exception) {
+				this.isFlushFailed = true;
+				throw;
 			}
 		}
 
@@ -467,11 +594,9 @@ namespace LightJson.Serialization {
 		/// <param name="options">The <see cref="JsonOptions"/> to use for serialization.</param>
 		/// <returns>A JSON string representation of the <paramref name="value"/>.</returns>
 		public static string Serialize ( JsonValue value, JsonOptions options ) {
-			using (var sw = new StringWriter ())
-			using (var jsonWriter = new JsonWriter ( sw, options )) {
-				jsonWriter.Write ( value );
-				return sw.ToString ();
-			}
+			using var jsonWriter = new JsonWriter ( options );
+			jsonWriter.Write ( value );
+			return jsonWriter.ToString ();
 		}
 
 		/// <summary>
@@ -483,17 +608,16 @@ namespace LightJson.Serialization {
 		/// <param name="namingPolicy">The <see cref="JsonNamingPolicy"/> to use for serialization. If <c>null</c>, the default naming policy will be used.</param>
 		/// <returns>A JSON string representation of the <paramref name="value"/>.</returns>
 		public static string Serialize ( JsonValue value, bool prettyOutput = false, bool unquotedPropertyKeys = false, JsonNamingPolicy? namingPolicy = null ) {
-			using (var sw = new StringWriter ())
-			using (var jsonWriter = new JsonWriter ( sw )) {
-				if (prettyOutput)
-					jsonWriter.UseIndentedSyntax ();
-
-				jsonWriter.NamingPolicy = namingPolicy;
-				jsonWriter.UnquotedPropertyKeys = unquotedPropertyKeys;
-
-				jsonWriter.Write ( value );
-				return sw.ToString ();
+			using var jsonWriter = new JsonWriter ();
+			if (prettyOutput) {
+				jsonWriter.UseIndentedSyntax ();
 			}
+
+			jsonWriter.NamingPolicy = namingPolicy;
+			jsonWriter.UnquotedPropertyKeys = unquotedPropertyKeys;
+
+			jsonWriter.Write ( value );
+			return jsonWriter.ToString ();
 		}
 
 		/// <summary>
@@ -517,15 +641,90 @@ namespace LightJson.Serialization {
 		}
 
 		/// <summary>
-		/// Returns a string containing the characters written to the current <see cref="JsonWriter"/> so far.
+		/// Returns the UTF-8 JSON written to the internal memory stream, or the underlying stream representation for externally supplied streams.
 		/// </summary>
 		public override string ToString () {
-			return this.InnerWriter.ToString () ?? string.Empty;
+			if (this.buffer is not null) {
+				this.FlushBuffer ();
+			}
+
+			if (this.stringOutput is not null) {
+				return Utf8Encoding.GetString ( this.stringOutput.GetBuffer ().AsSpan ( 0, checked((int) this.stringOutput.Length) ) );
+			}
+
+			return this.InnerStream.ToString () ?? string.Empty;
 		}
 
 		/// <inheritdoc/>
+		/// <remarks>After a failed or canceled <see cref="FlushAsync"/>, buffered data is not retried;
+		/// the pool buffer is still returned and owned stream ownership is still honored.</remarks>
 		public void Dispose () {
-			this.InnerWriter?.Dispose ();
+			var rentedBuffer = this.buffer;
+			if (rentedBuffer is null) {
+				return;
+			}
+
+			try {
+				if (!this.isFlushFailed) {
+					this.Flush ();
+				}
+			}
+			finally {
+				this.buffer = null;
+				ArrayPool<byte>.Shared.Return ( rentedBuffer );
+				if (!this.leaveOpen) {
+					this.InnerStream.Dispose ();
+				}
+			}
+		}
+
+		/// <summary>
+		/// A writer-controlled, non-closing stream that forwards raw value writes into the writer's buffered output.
+		/// </summary>
+		private sealed class RawValueStream ( JsonWriter writer ) : Stream {
+			public override bool CanRead => false;
+
+			public override bool CanSeek => false;
+
+			public override bool CanWrite => true;
+
+			public override long Length => throw new NotSupportedException ();
+
+			public override long Position {
+				get => throw new NotSupportedException ();
+				set => throw new NotSupportedException ();
+			}
+
+			public override void Flush () {
+			}
+
+			public override int Read ( byte [] buffer, int offset, int count ) => throw new NotSupportedException ();
+
+			public override long Seek ( long offset, SeekOrigin origin ) => throw new NotSupportedException ();
+
+			public override void SetLength ( long value ) => throw new NotSupportedException ();
+
+			public override void Write ( byte [] buffer, int offset, int count ) {
+				writer.WriteBytes ( buffer.AsSpan ( offset, count ) );
+			}
+
+			public override void Write ( ReadOnlySpan<byte> buffer ) {
+				writer.WriteBytes ( buffer );
+			}
+
+			public override Task WriteAsync ( byte [] buffer, int offset, int count, CancellationToken cancellationToken ) {
+				writer.WriteBytes ( buffer.AsSpan ( offset, count ) );
+				return Task.CompletedTask;
+			}
+
+			public override ValueTask WriteAsync ( ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default ) {
+				writer.WriteBytes ( buffer.Span );
+				return ValueTask.CompletedTask;
+			}
+
+			protected override void Dispose ( bool disposing ) {
+				GC.SuppressFinalize ( this );
+			}
 		}
 	}
 }

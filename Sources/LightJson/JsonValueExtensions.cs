@@ -1,5 +1,4 @@
-﻿using System.IO;
-using System.Net.Http;
+﻿using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using LightJson.Serialization;
@@ -24,8 +23,7 @@ public static class JsonValueExtensions {
 	public static JsonValue ReadAsJsonValue ( this HttpContent httpContent, JsonOptions? options = null ) {
 
 		var responseMessageStream = httpContent.ReadAsStream ();
-		using StreamReader sr = new StreamReader ( responseMessageStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false );
-		using JsonReader jr = new JsonReader ( sr, options ?? JsonOptions.Default );
+		using JsonReader jr = new JsonReader ( responseMessageStream, options ?? JsonOptions.Default );
 
 		return jr.Parse ();
 	}
@@ -52,8 +50,7 @@ public static class JsonValueExtensions {
 	public static TResult ReadAsJsonValue<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] TResult> ( this HttpContent httpContent, JsonOptions? options = null ) {
 
 		var responseMessageStream = httpContent.ReadAsStream ();
-		using StreamReader sr = new StreamReader ( responseMessageStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false );
-		using JsonReader jr = new JsonReader ( sr, options ?? JsonOptions.Default );
+		using JsonReader jr = new JsonReader ( responseMessageStream, options ?? JsonOptions.Default );
 
 		var json = jr.Parse ();
 		return json.Get<TResult> ();
@@ -81,8 +78,7 @@ public static class JsonValueExtensions {
 	/// <returns>A task that represents the asynchronous read operation. The task result contains the parsed <see cref="JsonValue"/>.</returns>
 	public static async Task<JsonValue> ReadAsJsonValueAsync ( this HttpContent httpContent, JsonOptions? options = null, CancellationToken cancellation = default ) {
 		var responseMessageStream = await httpContent.ReadAsStreamAsync ();
-		using StreamReader sr = new StreamReader ( responseMessageStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false );
-		using JsonReader jr = new JsonReader ( sr, options ?? JsonOptions.Default );
+		using JsonReader jr = new JsonReader ( responseMessageStream, options ?? JsonOptions.Default );
 
 		return await jr.ParseAsync ( cancellation );
 	}
@@ -110,8 +106,7 @@ public static class JsonValueExtensions {
 	/// <returns>A task that represents the asynchronous read operation. The task result contains the deserialized object of type <typeparamref name="TObject"/>.</returns>
 	public static async Task<TObject> ReadAsJsonValueAsync<[DynamicallyAccessedMembers ( DynamicallyAccessedMemberTypes.All )] TObject> ( this HttpContent httpContent, JsonOptions? options = null, CancellationToken cancellation = default ) {
 		var responseMessageStream = await httpContent.ReadAsStreamAsync ();
-		using StreamReader sr = new StreamReader ( responseMessageStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false );
-		using JsonReader jr = new JsonReader ( sr, options ?? JsonOptions.Default );
+		using JsonReader jr = new JsonReader ( responseMessageStream, options ?? JsonOptions.Default );
 
 		JsonValue value = await jr.ParseAsync ( cancellation );
 		return value.Get<TObject> ();

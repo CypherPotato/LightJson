@@ -237,7 +237,7 @@ static class JsonSchemaLoader {
 				propSchema = propSchema.Nullable ();
 			}
 
-			properties [ jsonName ] = propSchema;
+			properties [ jsonName ] = WithMemberDescription ( propSchema, prop.AttributeProvider as MemberInfo, options );
 
 			if (prop.IsRequired) {
 				requiredProperties.Add ( jsonName );
@@ -302,7 +302,7 @@ static class JsonSchemaLoader {
 			string jsonName = GetJsonPropertyName ( prop, options );
 			var propSchema = CreateSchemaForType ( prop.PropertyType, options, processingTypes );
 
-			properties [ jsonName ] = propSchema;
+			properties [ jsonName ] = WithMemberDescription ( propSchema, prop, options );
 
 			var requiredAttr = prop.GetCustomAttribute<JsonRequiredAttribute> ();
 			if (requiredAttr != null) {
@@ -319,7 +319,7 @@ static class JsonSchemaLoader {
 			string jsonName = GetJsonFieldName ( field, options );
 			var fieldSchema = CreateSchemaForType ( field.FieldType, options, processingTypes );
 
-			properties [ jsonName ] = fieldSchema;
+			properties [ jsonName ] = WithMemberDescription ( fieldSchema, field, options );
 
 			var requiredAttr = field.GetCustomAttribute<JsonRequiredAttribute> ();
 			if (requiredAttr != null) {
@@ -443,6 +443,15 @@ static class JsonSchemaLoader {
 	#endregion
 
 	#region Helpers
+
+	private static JsonSchema WithMemberDescription ( JsonSchema schema, MemberInfo? member, JsonOptions options ) {
+		if (member is null || options.DocumentationProvider?.Invoke ( member ) is not { Length: > 0 } description)
+			return schema;
+
+		return new JsonSchema ( new JsonObject ( schema.AsJsonValue ().GetJsonObject () ) {
+			[ "description" ] = description
+		} );
+	}
 
 	private static JsonSchema CreateNumericSchema ( Type type ) {
 		if (type == typeof ( int ) || type == typeof ( uint ) ||

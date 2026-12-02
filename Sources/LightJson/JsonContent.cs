@@ -1,7 +1,6 @@
 ﻿using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using LightJson.Serialization;
@@ -12,7 +11,6 @@ namespace LightJson;
 /// Represents HTTP content for JSON data, providing serialization of JSON values to HTTP message streams.
 /// </summary>
 public sealed class JsonContent : HttpContent {
-	static readonly Encoding encoding = new UTF8Encoding ( false );
 	private readonly JsonValue jsonValue;
 	private readonly JsonOptions options;
 
@@ -60,13 +58,13 @@ public sealed class JsonContent : HttpContent {
 	/// <param name="context">The transport context information.</param>
 	/// <returns>A task that represents the asynchronous serialization operation.</returns>
 	protected override async Task SerializeToStreamAsync ( Stream stream, TransportContext? context ) {
-		using var writer = new StreamWriter ( stream, encoding, 4096, true );
-		using var jwriter = new JsonWriter ( writer, options );
+		using var jwriter = new JsonWriter ( stream, options, leaveOpen: true );
 
 		jwriter.UseIndentedSyntax ( false );
 		jwriter.Write ( jsonValue );
 
-		await writer.FlushAsync ().ConfigureAwait ( false );
+		await jwriter.FlushAsync ().ConfigureAwait ( false );
+		;
 	}
 
 	/// <summary>
@@ -77,13 +75,13 @@ public sealed class JsonContent : HttpContent {
 	/// <param name="cancellationToken">The cancellation token to cancel the operation.</param>
 	/// <returns>A task that represents the asynchronous serialization operation.</returns>
 	protected override async Task SerializeToStreamAsync ( Stream stream, TransportContext? context, CancellationToken cancellationToken ) {
-		using var writer = new StreamWriter ( stream, encoding, 4096, true );
-		using var jwriter = new JsonWriter ( writer, options );
+		using var jwriter = new JsonWriter ( stream, options, leaveOpen: true );
 
 		jwriter.UseIndentedSyntax ( false );
 		jwriter.Write ( jsonValue );
 
-		await writer.FlushAsync ( cancellationToken ).ConfigureAwait ( false );
+		await jwriter.FlushAsync ( cancellationToken ).ConfigureAwait ( false );
+		;
 	}
 
 	/// <summary>

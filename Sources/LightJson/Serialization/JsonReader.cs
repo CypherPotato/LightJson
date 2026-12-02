@@ -16,25 +16,40 @@ namespace LightJson.Serialization {
 		private string moutingPath = "$";
 		private readonly JsonOptions options;
 		private bool disposedValue;
-		private bool leaveOpen = false;
 
 		/// <summary>
-		/// Initializes a new instance of the <see cref="JsonReader"/> class.
+		/// Initializes a new reader over a UTF-8 stream.
 		/// </summary>
-		/// <param name="reader">The <see cref="TextReader"/> that contains the JSON data to read.</param>
-		/// <param name="options">The <see cref="JsonOptions"/> that specify the behavior of the <see cref="JsonReader"/>.</param>
-		/// <param name="leaveOpen">A value that indicates whether the underlying <paramref name="reader"/> should remain open after the <see cref="JsonReader"/> object is disposed. Defaults to <c>false</c>.</param>
-		public JsonReader ( TextReader reader, JsonOptions options, bool leaveOpen = false ) {
-			this.scanner = new TextScanner ( reader );
-			this.options = options;
-			this.leaveOpen = leaveOpen;
+		/// <param name="stream">The stream that contains UTF-8 JSON data.</param>
+		/// <param name="options">The options that specify the reader behavior.</param>
+		/// <param name="leaveOpen">Whether to leave <paramref name="stream"/> open when the reader is disposed.</param>
+		public JsonReader ( Stream stream, JsonOptions options, bool leaveOpen = false ) {
+			this.options = options ?? throw new ArgumentNullException ( nameof ( options ) );
+			this.scanner = new TextScanner ( stream, leaveOpen );
 		}
 
 		/// <summary>
-		/// Creates an new instance of the <see cref="JsonReader"/> class with given parameters.
+		/// Initializes a new reader over a UTF-8 stream using the default options.
 		/// </summary>
-		/// <param name="reader">The <see cref="TextReader"/> stream where the JSON input is.</param>
-		public JsonReader ( TextReader reader ) : this ( reader, JsonOptions.Default ) {
+		/// <param name="stream">The stream that contains UTF-8 JSON data.</param>
+		public JsonReader ( Stream stream ) : this ( stream, JsonOptions.Default ) {
+		}
+
+		/// <summary>
+		/// Initializes a new reader over contiguous UTF-8 JSON data.
+		/// </summary>
+		/// <param name="input">The UTF-8 JSON data.</param>
+		/// <param name="options">The options that specify the reader behavior.</param>
+		public JsonReader ( ReadOnlyMemory<byte> input, JsonOptions options ) {
+			this.scanner = new TextScanner ( input );
+			this.options = options ?? throw new ArgumentNullException ( nameof ( options ) );
+		}
+
+		/// <summary>
+		/// Initializes a new reader over contiguous UTF-8 JSON data using the default options.
+		/// </summary>
+		/// <param name="input">The UTF-8 JSON data.</param>
+		public JsonReader ( ReadOnlyMemory<byte> input ) : this ( input, JsonOptions.Default ) {
 		}
 
 		private string ReadJsonKey ( CancellationToken cancellation ) {
@@ -58,6 +73,9 @@ namespace LightJson.Serialization {
 			var next = this.scanner.Peek ();
 
 			if (char.IsNumber ( next )) {
+				if (this.scanner.TryReadStrictNumber ( out double number, cancellation )) {
+					return new JsonValue ( number, this.options );
+				}
 				return this.ReadNumber ( cancellation );
 			}
 
@@ -73,6 +91,11 @@ namespace LightJson.Serialization {
 					return new JsonValue ( this.ReadString ( cancellation ), this.options );
 
 				case '-':
+					if (this.scanner.TryReadStrictNumber ( out double number, cancellation )) {
+						return new JsonValue ( number, this.options );
+					}
+					return this.ReadNumber ( cancellation );
+
 				case '.':
 				case '+':
 				case 'I':
@@ -95,18 +118,18 @@ namespace LightJson.Serialization {
 		}
 
 		private JsonValue ReadNull () {
-			this.scanner.Assert ( "null" );
+			this.scanner.Assert ( "null"u8 );
 			return JsonValue.Null;
 		}
 
 		private JsonValue ReadBoolean () {
 			switch (this.scanner.Peek ()) {
 				case 't':
-					this.scanner.Assert ( "true" );
+					this.scanner.Assert ( "true"u8 );
 					return new JsonValue ( true, this.options );
 
 				case 'f':
-					this.scanner.Assert ( "false" );
+					this.scanner.Assert ( "false"u8 );
 					return new JsonValue ( false, this.options );
 
 				default:
@@ -120,7 +143,9 @@ namespace LightJson.Serialization {
 		private void ReadDigits ( StringBuilder builder, CancellationToken cancellation ) {
 			while (this.scanner.CanRead && !TextScanner.IsNumericValueTerminator ( this.scanner.PeekOrDefault () )) {
 				cancellation.ThrowIfCancellationRequested ();
-				_ = builder.Append ( this.scanner.Read () );
+				if (this.scanner.TryReadDigitRun ( builder ) == 0) {
+					_ = builder.Append ( this.scanner.Read () );
+				}
 			}
 		}
 
@@ -280,7 +305,8 @@ namespace LightJson.Serialization {
 				}
 			}
 
-			while (this.options.SerializationFlags.HasFlag ( JsonSerializationFlags.MultilineStringLiterals )) {
+			bool allowMultilineLiterals = this.options.SerializationFlags.HasFlag ( JsonSerializationFlags.MultilineStringLiterals );
+			while (allowMultilineLiterals) {
 				var current = this.scanner.Peek ();
 				if (current == h) {
 					char c = this.scanner.Read ();
@@ -338,6 +364,7 @@ namespace LightJson.Serialization {
 				bool usedNlLiteral = false;
 				while (true) {
 					cancellation.ThrowIfCancellationRequested ();
+					this.scanner.ReadPlainStringRun ( builder, h );
 					var c = this.scanner.Read ();
 
 					if (c == '\\') {
@@ -730,8 +757,7 @@ namespace LightJson.Serialization {
 		}
 
 		/// <summary>
-		/// Attempts to read the inner <see cref="TextReader"/> into an valid JSON and returns an boolean indicating the
-		/// result.
+		/// Attempts to parse the UTF-8 input and returns whether parsing succeeded.
 		/// </summary>
 		/// <param name="result">When this method returns, it outputs an <see cref="JsonValue"/> with the result of the operation.</param>
 		/// <returns>An boolean indicating if the input could be read into a valid JSON or not.</returns>
@@ -747,8 +773,7 @@ namespace LightJson.Serialization {
 		}
 
 		/// <summary>
-		/// Asynchronously attempts to read the inner <see cref="TextReader"/> into a valid JSON and returns a tuple containing
-		/// a boolean indicating the result and the parsed <see cref="JsonValue"/>.
+		/// Asynchronously attempts to parse the UTF-8 input and returns the result.
 		/// </summary>
 		/// <param name="cancellation">An optional <see cref="CancellationToken"/> to cancel the operation.</param>
 		/// <returns>A tuple containing a boolean indicating if the input could be read into a valid JSON or not, and the
@@ -770,8 +795,7 @@ namespace LightJson.Serialization {
 		private void Dispose ( bool disposing ) {
 			if (!this.disposedValue) {
 				if (disposing) {
-					if (!this.leaveOpen)
-						this.scanner.Dispose ();
+					this.scanner.Dispose ();
 				}
 
 				this.disposedValue = true;
