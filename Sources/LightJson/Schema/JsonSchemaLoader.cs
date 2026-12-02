@@ -78,6 +78,18 @@ static class JsonSchemaLoader {
 			return JsonSchema.Empty;
 		}
 
+		if (type.IsEnum) {
+			if (!RuntimeFeature.IsDynamicCodeSupported) {
+				return EnumConverter.EnumToString
+					? JsonSchema.CreateStringSchema ()
+					: JsonSchema.CreateNumberSchema ( description: $"Enum value for {type.Name}" );
+			}
+
+#pragma warning disable IL2067 // Target parameter does not have matching annotations
+			return CreateEnumSchemaWithReflection ( type, options );
+#pragma warning restore IL2067
+		}
+
 		// Check if there's a custom converter for this type
 		var converterSchema = TryGetSchemaFromConverter ( type, options );
 		if (converterSchema != null) {
@@ -95,21 +107,6 @@ static class JsonSchemaLoader {
 			var elementType = type.GetElementType ()!;
 			var itemSchema = CreateSchemaForType ( elementType, options, processingTypes );
 			return JsonSchema.CreateArraySchema ( itemSchema );
-		}
-
-		// Handle enums - requires reflection for proper schema generation with field names
-		// This must be handled before the AOT path since JsonTypeInfo for enums has Kind=None
-		if (type.IsEnum) {
-			if (!RuntimeFeature.IsDynamicCodeSupported) {
-				// In AOT mode without reflection, return a basic schema
-				return EnumConverter.EnumToString
-					? JsonSchema.CreateStringSchema ()
-					: JsonSchema.CreateNumberSchema ( description: $"Enum value for {type.Name}" );
-			}
-
-#pragma warning disable IL2067 // Target parameter does not have matching annotations
-			return CreateEnumSchemaWithReflection ( type, options );
-#pragma warning restore IL2067
 		}
 
 		// Try AOT-safe path first: use JsonTypeInfo if available
@@ -159,7 +156,9 @@ static class JsonSchemaLoader {
 	}
 
 	private static JsonSchema? TryGetSchemaFromConverter ( Type type, JsonOptions options ) {
-		foreach (var converter in options.Converters) {
+		IList<LightJson.Converters.JsonConverter> converters = [ .. options.Converters, .. JsonOptions.RequiredConverters ];
+
+		foreach (var converter in converters) {
 			if (converter.CanSerialize ( type, options )) {
 				// Try to get schema from converter
 				// Converters that override GetSchema will return a schema
@@ -238,7 +237,7 @@ static class JsonSchemaLoader {
 				propSchema = propSchema.Nullable ();
 			}
 
-			properties [ jsonName ] = propSchema;
+			properties [ jsonName ] = WithMemberDescription ( propSchema, prop.AttributeProvider as MemberInfo, options );
 
 			if (prop.IsRequired) {
 				requiredProperties.Add ( jsonName );
@@ -303,7 +302,7 @@ static class JsonSchemaLoader {
 			string jsonName = GetJsonPropertyName ( prop, options );
 			var propSchema = CreateSchemaForType ( prop.PropertyType, options, processingTypes );
 
-			properties [ jsonName ] = propSchema;
+			properties [ jsonName ] = WithMemberDescription ( propSchema, prop, options );
 
 			var requiredAttr = prop.GetCustomAttribute<JsonRequiredAttribute> ();
 			if (requiredAttr != null) {
@@ -320,7 +319,7 @@ static class JsonSchemaLoader {
 			string jsonName = GetJsonFieldName ( field, options );
 			var fieldSchema = CreateSchemaForType ( field.FieldType, options, processingTypes );
 
-			properties [ jsonName ] = fieldSchema;
+			properties [ jsonName ] = WithMemberDescription ( fieldSchema, field, options );
 
 			var requiredAttr = field.GetCustomAttribute<JsonRequiredAttribute> ();
 			if (requiredAttr != null) {
@@ -444,6 +443,15 @@ static class JsonSchemaLoader {
 	#endregion
 
 	#region Helpers
+
+	private static JsonSchema WithMemberDescription ( JsonSchema schema, MemberInfo? member, JsonOptions options ) {
+		if (member is null || options.DocumentationProvider?.Invoke ( member ) is not { Length: > 0 } description)
+			return schema;
+
+		return new JsonSchema ( new JsonObject ( schema.AsJsonValue ().GetJsonObject () ) {
+			[ "description" ] = description
+		} );
+	}
 
 	private static JsonSchema CreateNumericSchema ( Type type ) {
 		if (type == typeof ( int ) || type == typeof ( uint ) ||

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -26,7 +27,7 @@ public sealed class EnumConverter : JsonConverter {
 	/// </summary>
 	public static bool SerializeFlagsIntoArrays { get; set; } = false;
 
-	private static Dictionary<Type, EnumFieldInfo []> _enumCache = [];
+	private static readonly ConcurrentDictionary<Type, EnumFieldInfo []> _enumCache = new ();
 
 	[SuppressMessage ( "Trimming", "IL2070:'this' argument does not satisfy 'DynamicallyAccessedMembersAttribute' in call to target method. The parameter of method does not have matching annotations.",
 		Justification = "We just hope enumType.GetFields() bring all required enum fields" )]

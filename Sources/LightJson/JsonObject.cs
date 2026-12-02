@@ -79,8 +79,41 @@ namespace LightJson {
 		}
 
 		/// <summary>
+		/// Shallowly merges two <see cref="JsonObject"/> instances. Properties from <paramref name="b"/>
+		/// overwrite properties with the same name in <paramref name="a"/>.
+		/// </summary>
+		/// <param name="a">The base JsonObject.</param>
+		/// <param name="b">The JsonObject whose first-level properties overwrite the base properties.</param>
+		/// <returns>A new JsonObject containing the shallowly merged properties.</returns>
+		public static JsonObject FlatMerge ( JsonObject a, JsonObject b ) {
+			var result = new JsonObject ( a );
+			foreach (var (key, value) in b.properties) {
+				result.properties [ key ] = value;
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// Shallowly merges an array of <see cref="JsonObject"/> instances into a single
+		/// <see cref="JsonObject"/>. Properties from each subsequent instance overwrite matching
+		/// first-level properties in the accumulated result.
+		/// </summary>
+		/// <param name="a">The base JsonObject.</param>
+		/// <param name="b">The JsonObjects whose first-level properties overwrite the base properties.</param>
+		/// <returns>A new JsonObject containing the shallowly merged properties.</returns>
+		public static JsonObject FlatMerge ( JsonObject a, params JsonObject [] b ) {
+			var result = new JsonObject ( a );
+			foreach (var item in b) {
+				foreach (var (key, value) in item.properties) {
+					result.properties [ key ] = value;
+				}
+			}
+			return result;
+		}
+
+		/// <summary>
 		/// Recursively merges an array of <see cref="JsonObject"/> instances into a single
-		/// <see cref="JsonObject"/>. The merge is performed left‑to‑right, where each subsequent
+		/// <see cref="JsonObject"/>. The merge is performed left‐to‐right, where each subsequent
 		/// <see cref="JsonObject"/> overwrites or merges into the accumulated result.
 		/// </summary>
 		/// <param name="items">
@@ -183,6 +216,14 @@ namespace LightJson {
 		/// Initializes a new instance of JsonObject.
 		/// </summary>
 		public JsonObject () : this ( JsonOptions.Default ) {
+		}
+
+		/// <summary>
+		/// Initializes a new JsonObject with a shallow copy of another JsonObject's properties.
+		/// </summary>
+		/// <param name="source">The JsonObject whose properties and options are copied.</param>
+		public JsonObject ( JsonObject source ) : this ( source.options, source.properties ) {
+			this.PreserveExactNamingConvention = source.PreserveExactNamingConvention;
 		}
 
 		/// <summary>

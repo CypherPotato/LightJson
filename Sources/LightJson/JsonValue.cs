@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.IO;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -129,7 +128,7 @@ namespace LightJson {
 		}
 
 		/// <summary>
-		/// Gets a value indicating whether this JsonValue is a raw JSON value that can be serialized directly to a <see cref="System.IO.TextWriter"/>.
+		/// Gets a value indicating whether this JsonValue is a raw JSON value that can be serialized directly to a <see cref="System.IO.Stream"/>.
 		/// </summary>
 		public bool IsRawObject {
 			get {
@@ -329,7 +328,7 @@ namespace LightJson {
 		}
 
 		/// <summary>
-		/// Gets this value as a raw JSON value that can be serialized directly to a <see cref="System.IO.TextWriter"/>.
+		/// Gets this value as a raw JSON value that can be serialized directly to a <see cref="System.IO.Stream"/>.
 		/// </summary>
 		public JsonRawValue GetRawValue () {
 			if (this.type == JsonValueType.Raw)
@@ -541,16 +540,6 @@ namespace LightJson {
 		/// <param name="result">When this method returns, returns an <see cref="JsonValue"/> with the result of the operation.</param>
 		public static bool TryDeserialize ( string jsonText, JsonOptions? options, out JsonValue result )
 			=> (options ?? JsonOptions.Default).TryDeserialize ( jsonText, out result );
-
-		/// <summary>
-		/// Tries to get an <see cref="JsonValue"/> from the specified input. This method leaves the
-		/// <see cref="TextReader"/> stream open.
-		/// </summary>
-		/// <param name="inputStream">The input stream where the JSON input is.</param>
-		/// <param name="options">Optional. The JSON options to use in the deserializer.</param>
-		/// <param name="result">When this method returns, returns an <see cref="JsonValue"/> with the result of the operation.</param>
-		public static bool TryDeserialize ( TextReader inputStream, JsonOptions? options, out JsonValue result )
-			=> (options ?? JsonOptions.Default).TryDeserialize ( inputStream, out result );
 
 		/// <summary>
 		/// Returns an <typeparamref name="T"/> by parsing the given string.

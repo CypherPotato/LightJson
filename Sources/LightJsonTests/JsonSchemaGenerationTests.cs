@@ -140,6 +140,16 @@ namespace LightJsonTests {
         }
 
         [TestMethod]
+        public void DateTimeOffsetConverter_GetSchema_ReturnsStringSchemaWithDateTimeFormat () {
+            var options = new JsonOptions ();
+            var schema = new LightJson.Converters.DateTimeOffsetConverter ().GetSchema ( options );
+            var json = schema.AsJsonValue ();
+
+            Assert.AreEqual ( "string", json [ "type" ].GetString () );
+            Assert.AreEqual ( "date-time", json [ "format" ].GetString () );
+        }
+
+        [TestMethod]
         public void CreateFromType_Uri_ReturnsStringSchemaWithUriFormat () {
             var schema = JsonSchema.CreateFromType<Uri> ();
             var json = schema.AsJsonValue ();
