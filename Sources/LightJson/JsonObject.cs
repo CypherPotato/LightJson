@@ -201,7 +201,7 @@ namespace LightJson {
 				this.right = right;
 			}
 
-			public override bool Equals ( object obj ) {
+			public override bool Equals ( object? obj ) {
 				return obj is ObjectPair other
 					&& ReferenceEquals ( this.left, other.left )
 					&& ReferenceEquals ( this.right, other.right );

@@ -24,7 +24,7 @@ public class GeneratedConvertersTests {
             case 0:
                 var guid = Guid.Parse ( $"00000000-0000-0000-0000-{caseId % 1000000000000:000000000000}" );
                 Assert.AreEqual ( guid, options.Serialize ( guid ).Get<Guid> () );
-                var guidSchema = options.GetJsonConverter ( typeof ( Guid ) )!.GetSchema ( options );
+                var guidSchema = LightJson.Schema.JsonSchema.CreateFromType<Guid> ( options );
                 Assert.IsNotNull ( guidSchema );
                 Assert.AreEqual ( "string", guidSchema.AsJsonValue () [ "type" ].GetString () );
                 break;
